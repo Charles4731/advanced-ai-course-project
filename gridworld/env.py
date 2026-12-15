@@ -1,4 +1,5 @@
 """带侧向偏移的 Gridworld。交互采样与规划模型共享同一份运动规则。"""
+from copy import deepcopy
 from math import isclose, isfinite
 from typing import NamedTuple
 
@@ -24,15 +25,17 @@ class GridWorld:
     """动作 0/1/2/3 表示上/右/下/左。每个实例独立维护偏移随机流。"""
 
     def __init__(self, size=10, layout="offset", *, seed=None, config=None):
-        cfg = load_config() if config is None else config
-        self.grid = build_map(size, layout, config=cfg)
-        g = cfg["grid"]
+        self.config = load_config() if config is None else deepcopy(config)
+        self.grid = build_map(size, layout, config=self.config)
+        g = self.config["grid"]
         if tuple(g["actions"]) != ACTIONS or g["blocked"] != "stay":
             raise ValueError("当前仅支持顺时针四向动作和受阻停留")
         p = (g["intended_probability"], g["slip_left"], g["slip_right"])
         if not all(0 <= x <= 1 for x in p) or not isclose(sum(p), 1, rel_tol=0, abs_tol=1e-12):
             raise ValueError("偏移概率必须非负且总和为 1")
         self.probabilities = p
+        # 直接用 1 - pr 避免 0.9 + 0.05 的舍入误差把 0.95 分给左偏。
+        self.turn_thresholds = (p[0], 1 - p[2])
         self.max_steps = size * g["max_steps_per_side"]
         if type(self.max_steps) is not int or self.max_steps <= 0:
             raise ValueError("回合上限必须是正整数")
@@ -82,9 +85,8 @@ class GridWorld:
         elif not 0 <= draw < 1:
             raise ValueError("draw 必须在 [0, 1) 内")
         straight, left, right = self._directions[action]
-        p, _, pr = self.probabilities
-        # 直接用 1 - pr 避免 0.9 + 0.05 的舍入误差把 0.95 分给左偏。
-        actual = straight if draw < p else left if draw < 1 - pr else right
+        forward_end, left_end = self.turn_thresholds
+        actual = straight if draw < forward_end else left if draw < left_end else right
         old = self.state
         self.state = self._moves[old][actual]
         self.steps += 1

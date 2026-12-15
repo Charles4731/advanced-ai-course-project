@@ -4,7 +4,7 @@
 
 在静态迷宫中比较价值迭代、表格 Q 学习和近似 Q 学习，研究地图变大时，共享区域和墙面特征能否减少找到好路径所需的交互步数。
 
-已实现地图生成、环境交互、转移模型与轨迹绘图。算法训练和正式评估尚未开始。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
+已实现 Gridworld 环境、价值迭代和配对评估。两种 Q 学习方法待实现。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
 
 ## 准备实验环境
 
@@ -49,6 +49,38 @@ print(state, outcomes, next_state, reward, info)
 - **复现**　`reset()` 保留随机流位置，`reset(seed=11)` 重置随机流。`step(action, draw=u)` 可复用指定的 [0, 1) 随机数进行配对评估，不消耗环境随机流。
 - **规划**　`transitions(state, action)` 给出合并相同落点后的概率、坐标、奖励和终点标志。该查询不推进回合，终点是零奖励吸收态。时间上限只作用于交互和评估。
 - **绘图**　`gridworld.visualize.draw_map(ax, grid, path, slips=...)` 把逐步坐标叠加在 Matplotlib 坐标轴上。路径包含初始位置，受阻时重复坐标，偏移步号从 1 开始。省略路径可绘制空白地图。
+
+## 价值迭代
+
+运行 `python -m gridworld.run_vi` 可依次规划九张地图，并将结果写入 `outputs/vi/`。重复运行更新同名文件。规划使用已知转移概率，时间统计包含转移模型构造与同步更新，分别记录评估和绘图耗时。
+
+每轮从上一轮完整的价值表出发，对每个动作按落点概率求期望，再取最高值。终点价值固定为 0。设第 k 轮后的价值为 Vₖ，T 表示一次 Bellman 最优备份。
+
+- `delta` 是 Vₖ 与 Vₖ₋₁ 在所有可行状态上的最大绝对差。默认在它首次低于 10⁻⁸ 时停止，第 0 轮留空。
+- `residual` 是 T Vₖ 与 Vₖ 的最大绝对差。它也等于下一轮的 `delta`。达到轮数上限且未收敛时，批量实验会报错，避免使用未收敛的参考策略。
+- 第 k 轮评估使用从 Vₖ 提取的贪心策略。动作价值相差不超过 10⁻¹² 时视为并列，在并列动作中均匀抽取。价值表按 γ = 0.99 折扣，评估回报不折扣。
+
+```python
+from gridworld import GridWorld, value_iteration
+from gridworld.evaluation import EvaluationBatch
+
+env = GridWorld(10, "offset")
+solution = value_iteration(env)
+print(solution.converged, solution.history[-1].index, solution.values[env.grid.start])
+batch = EvaluationBatch(env, [11, 22, 33, 44, 55], episodes=200, final=True)
+print(batch.evaluate(solution.policy))
+```
+
+每张图只需规划一次。检查点复用相同的偏移和并列选择随机数，策略未变时可直接复用评估值。最终评估用另一组独立随机数。后续比较 Q 学习时，应使用相同地图、种子、阶段和回合数构造 `EvaluationBatch`。环境交互与规划轮数分开计量。
+
+| 文件 | 用途 |
+|---|---|
+| `summary.csv` | 每张图的停止轮数、残差、各阶段耗时，以及五个种子的最终均值与样本标准差 |
+| `history.csv` | 从第 0 轮开始，逐轮逐种子记录价值变化、起点价值和 100 回合的表现 |
+| `final.csv` | 每图每种子独立评估 200 回合，记录平均步数、未折扣平均回报和成功率 |
+| `reference.npz` | 每张图最终的 V、Q 和布尔动作掩码，例如 `offset_10_values`、`offset_10_q_values`、`offset_10_policy`。墙体的 V、Q 为 NaN，墙体和终点没有可选动作 |
+| `convergence.png` | 比较九张地图的最大价值变化、平均回报与成功率 |
+| `offset_10.png` 等 | 各地图的状态价值热力图和策略方向图。并列最优时显示多个箭头 |
 
 ## 实验设计
 
