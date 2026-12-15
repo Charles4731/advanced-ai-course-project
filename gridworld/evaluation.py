@@ -13,6 +13,23 @@ def evaluation_draws(grid, seed, episodes, horizon, *, final):
             np.random.default_rng(ties).random(shape))
 
 
+def replay_episode(env: GridWorld, policy, seed, *, episode=0, final=True):
+    """重放同种子、同阶段的一回合，返回包括起点及原地停留的完整坐标序列。"""
+    if episode < 0:
+        raise ValueError("回合索引不能为负数")
+    motion, ties = evaluation_draws(env.grid, seed, episode + 1, env.max_steps, final=final)
+    state, _ = env.reset()
+    path = [state]
+    for u, v in zip(motion[episode], ties[episode]):
+        options = np.flatnonzero(policy[state])
+        action = options[int(v * len(options))]
+        state, _, done, timeout, _ = env.step(action, draw=u)
+        path.append(state)
+        if done or timeout:
+            break
+    return path
+
+
 class EvaluationBatch:
     """向量化运行一批回合。第一个维度按种子分组，评估中不修改 env。"""
 

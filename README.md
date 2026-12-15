@@ -4,7 +4,7 @@
 
 在静态迷宫中比较价值迭代、表格 Q 学习和近似 Q 学习，研究地图变大时，共享区域和墙面特征能否减少找到好路径所需的交互步数。
 
-已实现 Gridworld 环境、价值迭代和配对评估。两种 Q 学习方法待实现。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
+已实现 Gridworld 环境、价值迭代、表格 Q 学习和配对评估。近似 Q 学习待实现。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
 
 ## 准备实验环境
 
@@ -81,6 +81,41 @@ print(batch.evaluate(solution.policy))
 | `reference.npz` | 每张图最终的 V、Q 和布尔动作掩码，例如 `offset_10_values`、`offset_10_q_values`、`offset_10_policy`。墙体的 V、Q 为 NaN，墙体和终点没有可选动作 |
 | `convergence.png` | 比较九张地图的最大价值变化、平均回报与成功率 |
 | `offset_10.png` 等 | 各地图的状态价值热力图和策略方向图。并列最优时显示多个箭头 |
+
+## 表格型 Q 学习
+
+在同一配置下先运行价值迭代，生成 `outputs/vi/reference.npz`。实验程序只用参考策略计算评估基准，智能体通过 `env.step` 采样学习。运行以下命令可复现主实验、参数对照和补充实验。
+
+```bash
+python -m gridworld.run_vi
+python -m gridworld.run_tabular --extended
+```
+
+省略 `--extended` 仅运行 30 万步预算。默认更新 `outputs/tabular/` 内的同名结果，使用 `--output` 可指定其他目录。已有结果可用 `python -m gridworld.run_tabular --plot-only` 重新绘图。
+
+单张地图训练无需准备价值迭代文件。
+
+```python
+from gridworld import GridWorld, train_tabular
+
+env = GridWorld(20, "offset")
+result = train_tabular(env, seed=11, alpha=0.2, epsilon=0.1)
+print(result.final)
+print(result.q_values[env.grid.start])
+```
+
+智能体用 ε 贪心选择动作，更新发出的动作对应的 Q 值。偏移只改变实际落点。超时保留落点价值，真正抵达终点时只使用即时奖励。探索、并列选择、运动偏移分别使用独立随机流。训练耗时包含初始化和交互更新，评估计时包含策略快照与冻结评估。
+
+每个条件使用 5 个训练种子。主实验覆盖全部 9 张地图。参数对照只在 20×20 错位图改变学习率或探索率，复用默认组合。补充实验从同一条训练轨迹继续，20×20 训练至 60 万步，40×40 训练至 400 万步。比较不同算法时先筛选相同预算。
+
+| 文件 | 用途 |
+|---|---|
+| `summary.csv` | 按地图、参数、预算汇总全部种子的均值、样本标准差、达标种子数和达标者的确认步数中位数 |
+| `history.csv` | 每个检查点冻结评估 100 回合。补充实验紧接主实验，主实验数据取 step ≤ 300000 |
+| `final.csv` | 每个预算终点独立评估 200 回合。首次训练到达与连续三次达标分别记为 first_goal_step 和 confirmed_step，未达到则留空 |
+| `tables.npz` | 按 final.csv 中的 table_key 读取预算终点的 Q 表。形状为 N × N × 4，墙体为 NaN，终点为 0 |
+| `learning.png`、`sensitivity.png` | 规模、布局及超参数对学习曲线的影响。虚线标出同种子下价值迭代的参考回报 |
+| `routes.png` | 最大回折图上第一个种子的首个最终评估回合。不同策略使用相同的逐步随机数 |
 
 ## 实验设计
 
