@@ -1,0 +1,33 @@
+# 课程材料与报告原稿
+*.pdf
+*.docx
+*.pptx
+
+# 本机和服务器的私有配置
+.env
+.env.*
+.ssh/
+*.pem
+*.key
+*.local.*
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Python 虚拟环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.cache/
+
+# 实验输出
+outputs/
+results/
+runs/
+logs/
+checkpoints/
+*.log
