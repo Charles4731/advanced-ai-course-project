@@ -4,7 +4,7 @@
 
 在静态迷宫中比较价值迭代、表格 Q 学习和近似 Q 学习，研究地图变大时，共享区域和墙面特征能否减少找到好路径所需的交互步数。
 
-已实现 Gridworld、价值迭代、表格 Q 学习和线性近似 Q 学习，完成九张地图的配对评估、特征消融与参数对照。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
+已实现 Gridworld、价值迭代、表格 Q 学习和线性近似 Q 学习，完成九张地图的配对评估、特征消融与参数对照。详见[实验结果分析](docs/实验结果分析.md)、[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
 
 ## 准备实验环境
 
@@ -151,6 +151,27 @@ python -m gridworld.run_approximate --extended --workers 6
 | `comparison.csv` | 合并表格法与三种近似法的默认参数结果，按地图和各方法共同完成的预算分组 |
 | `learning.png`、`ablation.png` | 四组学习曲线、统一预算的成功率和各尺寸最长共同预算内的达标统计 |
 | `routes.png`、`sensitivity.png` | 最大回折图同一回合的四条路径，以及完整近似法的探索率和学习率对照 |
+
+## 结果分析与计时
+
+在同一配置下完成 VI 及两种 Q 学习的 `--extended` 实验后，在实验机运行以下命令。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m gridworld.benchmark
+python -m gridworld.analyze
+```
+
+第一条命令用单进程轮换顺序，重新计时 45 次 VI 规划和 180 次统一预算训练。每次将价值表、Q 表或权重与原有存档逐项核对，不改写原实验。第二条命令按地图和种子对齐两种预算下的记录，重放最大回折图的 4,000 个独立终评回合。只需分析现有结果时，可单独运行第二条命令。缺少计时文件时，分析表的 `serial_seconds` 留空。
+
+| `outputs/analysis/` 下的文件 | 用途 |
+|---|---|
+| `timing.csv` | 每次串行计时。VI 重复规划相同地图，Q 学习按原来的五个种子分别训练 |
+| `paired.csv` | 180 条默认参数训练轨迹。记录首次到达、连续达标、相对表格法的先后关系和最后十个检查点的达标次数 |
+| `summary.csv` | 分地图汇总。primary 字段对应 30 万步，budget 和 mean_return 等字段对应最长预算，serial_seconds 对应 VI 规划或 30 万步训练的中位用时 |
+| `paths.csv` | 每组每种子的过门回合数、成功回合数、步数、受阻步数和重访步数 |
+| `milestones.png`、`visits.png` | 最大回折图上各个种子的学习进度对照，以及每个格子的到访回合比例 |
+
+在本地备齐图表后，可用 PowerShell 7 运行 `./docs/render-analysis.ps1`，将分析稿和六张图合成 `outputs/analysis/index.html`，可离线打开。正文对应本次记录，脚本只负责排版，重新训练后需要核对正文数字。
 
 ## 实验设计
 

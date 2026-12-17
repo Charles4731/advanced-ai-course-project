@@ -18,9 +18,22 @@ def replay_episode(env: GridWorld, policy, seed, *, episode=0, final=True):
     if episode < 0:
         raise ValueError("回合索引不能为负数")
     motion, ties = evaluation_draws(env.grid, seed, episode + 1, env.max_steps, final=final)
+    return _path(env, policy, motion[episode], ties[episode])
+
+
+def replay_paths(env: GridWorld, policy, seed, episodes, *, final=True):
+    """逐回合重放同一个评估批次的轨迹。一次生成随机数，提前结束不改变下一回合。"""
+    if episodes < 1:
+        raise ValueError("至少需有一个评估回合")
+    motion, ties = evaluation_draws(env.grid, seed, episodes, env.max_steps, final=final)
+    for u, v in zip(motion, ties):
+        yield _path(env, policy, u, v)
+
+
+def _path(env, policy, motion, ties):
     state, _ = env.reset()
     path = [state]
-    for u, v in zip(motion[episode], ties[episode]):
+    for u, v in zip(motion, ties):
         options = np.flatnonzero(policy[state])
         action = options[int(v * len(options))]
         state, _, done, timeout, _ = env.step(action, draw=u)
