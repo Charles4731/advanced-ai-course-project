@@ -89,14 +89,14 @@ def plot_learning(rows, cfg):
     return fig
 
 
-def plot_sensitivity(rows, cfg):
+def plot_sensitivity(rows, cfg, *, method="表格法"):
     ex, q = cfg["experiments"], cfg["methods"]["q"]
     sens = ex["sensitivity"]
     size, layout = sens["size"], sens["layout"]
     budget = ex["budget_steps"] / 10000
     rows = [r for r in rows if int(r["size"]) == size and r["layout"] == layout
             and int(r["step"]) <= ex["budget_steps"]]
-    title = f"{size} × {size} {NAMES[layout]}图的参数敏感性"
+    title = f"{method}在 {size} × {size} {NAMES[layout]}图的参数敏感性"
     subtitle = (f"每次只改变一个参数。线为 {len(ex['train_seeds'])} 个种子的均值，"
                 f"色带为种子间范围，虚线为价值迭代参考回报。")
     with plt.rc_context(_style()):
@@ -136,14 +136,19 @@ def plot_routes(output, cfg, reference):
             examples.append((f"表格法 · {int(row['budget'])/10000:g} 万步", mask))
     with np.load(reference, allow_pickle=False) as data:
         examples.append(("价值迭代", data[f"switchback_{size}_policy"]))
+    return route_figure(env, seed, examples, [TURN, ROUTE, COLORS[1]])
 
+
+def route_figure(env, seed, examples, colors, *, caption=""):
+    """各栏使用同一个评估回合，失败轨迹标明超时的位置。"""
+    size = env.grid.size
     with plt.rc_context(_style()):
         fig, axes = plt.subplots(1, len(examples), figsize=(4.25*len(examples), 6.0))
         fig.subplots_adjust(left=.035, right=.965, wspace=.12, bottom=.145, top=.76)
-        fig.text(.035, .91, f"{size} × {size} 回折图的策略轨迹", fontsize=18, weight="bold")
+        fig.text(.035, .91, f"{size} × {size} 回折图的策略轨迹{caption}", fontsize=18, weight="bold")
         fig.text(.035, .84, f"种子 {seed} 的首个最终评估回合，逐步使用相同的偏移与并列选择随机数。",
                  fontsize=10.5, color=MUTED)
-        for ax, (name, policy), color in zip(axes, examples, [TURN, ROUTE, COLORS[1]]):
+        for ax, (name, policy), color in zip(axes, examples, colors):
             path = replay_episode(env, policy, seed)
             draw_map(ax, env.grid)
             ax.plot(*np.asarray(path).T[::-1], lw=2, color=color, zorder=3)

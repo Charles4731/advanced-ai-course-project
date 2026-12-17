@@ -1,68 +1,15 @@
 """表格 Q 学习实验。训练和达标判定分离，参考策略仅参与评估。"""
 import argparse
-from collections import defaultdict
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 
 from .env import GridWorld
-from .evaluation import EvaluationBatch
+from .q_experiments import conditions, reference_steps, score_history, summarize
 from .maps import load_config
 from .run_vi import _save_csv
 from .tabular import train_stages
-
-
-def conditions(cfg):
-    """主实验和单因素实验共享默认组合，避免重复训练。"""
-    grid = cfg["grid"]
-    q = cfg["methods"]["q"]
-    for scale in grid["scales"]:
-        for layout in grid["layouts"]:
-            yield grid["base_size"] * scale, layout["id"], "main", q["alpha"], q["epsilon"]
-    vary = cfg["experiments"]["sensitivity"]
-    if "tabular" in vary["methods"]:
-        for field in ("epsilon", "alpha"):
-            for x in vary[field]:
-                if x != q[field]:
-                    yield (vary["size"], vary["layout"], field,
-                           x if field == "alpha" else q["alpha"],
-                           x if field == "epsilon" else q["epsilon"])
-
-
-def score_history(history, reference_steps, ev):
-    """比较同种子检查点，第一次连续达标的末尾记为确认步数。"""
-    streak, confirmed = 0, None
-    rows = []
-    for row in history:
-        passed = (row["success_rate"] >= ev["success_min"] and
-                  row["mean_steps"] <= reference_steps * ev["mean_steps_max_ratio_to_vi"])
-        streak = streak + 1 if passed else 0
-        if streak == ev["consecutive_checkpoints"] and confirmed is None:
-            confirmed = row["step"]
-        rows.append({**row, "vi_steps": reference_steps, "passed": passed})
-    return rows, confirmed
-
-
-def summarize(final):
-    grouped = defaultdict(list)
-    keys = ("size", "layout", "experiment", "alpha", "epsilon", "budget")
-    for row in final:
-        grouped[tuple(row[k] for k in keys)].append(row)
-    summaries = []
-    for key, rows in grouped.items():
-        reached = [r["confirmed_step"] for r in rows if r["confirmed_step"] is not None]
-        stats = dict(zip(keys, key))
-        stats.update(seeds=len(rows), episodes=sum(r["episodes"] for r in rows),
-                     parameters=rows[0]["parameters"], confirmed_count=len(reached),
-                     median_confirmed_step=float(np.median(reached)) if reached else None)
-        for field in ("mean_steps", "mean_return", "success_rate", "vi_steps",
-                      "training_seconds", "evaluation_seconds"):
-            samples = [r[field] for r in rows]
-            stats[field] = float(np.mean(samples))
-            stats[field + "_std"] = float(np.std(samples, ddof=1)) if len(rows) > 1 else None
-        summaries.append(stats)
-    return summaries
 
 
 def run_experiments(output: Path, cfg, reference: Path, *, extended=False):
@@ -80,12 +27,8 @@ def run_experiments(output: Path, cfg, reference: Path, *, extended=False):
             base = {"size": size, "layout": layout, "experiment": experiment}
             env = GridWorld(size, layout, config=cfg)
             if (size, layout) not in vi_steps:
-                vi_steps[size, layout] = {}
                 policy = data[f"{layout}_{size}_policy"]
-                for is_final, count in [(False, ev["checkpoint_episodes"]), (True, ev["final_episodes"])]:
-                    batch = EvaluationBatch(env, seeds, count, final=is_final)
-                    for ref in batch.evaluate(policy):
-                        vi_steps[size, layout][ref["seed"], is_final] = ref["mean_steps"]
+                vi_steps[size, layout] = reference_steps(env, policy, ex)
             paired = vi_steps[size, layout]
 
             for seed in seeds:

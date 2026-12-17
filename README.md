@@ -4,7 +4,7 @@
 
 在静态迷宫中比较价值迭代、表格 Q 学习和近似 Q 学习，研究地图变大时，共享区域和墙面特征能否减少找到好路径所需的交互步数。
 
-已实现 Gridworld 环境、价值迭代、表格 Q 学习和配对评估。近似 Q 学习待实现。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
+已实现 Gridworld、价值迭代、表格 Q 学习和线性近似 Q 学习，完成九张地图的配对评估、特征消融与参数对照。实验条件见[实验方案](docs/实验方案.md)和[配置文件](configs/gridworld.json)。
 
 ## 准备实验环境
 
@@ -116,6 +116,41 @@ print(result.q_values[env.grid.start])
 | `tables.npz` | 按 final.csv 中的 table_key 读取预算终点的 Q 表。形状为 N × N × 4，墙体为 NaN，终点为 0 |
 | `learning.png`、`sensitivity.png` | 规模、布局及超参数对学习曲线的影响。虚线标出同种子下价值迭代的参考回报 |
 | `routes.png` | 最大回折图上第一个种子的首个最终评估回合。不同策略使用相同的逐步随机数 |
+
+## 线性近似 Q 学习
+
+每个位置和动作保留独立权重。可以额外共享同一 2×2 区域或四邻阻挡模式下的同一动作权重。选择 `spatial` 仅加区域，`walls` 仅加墙面，默认的 `full` 同时加入两组。用 `tabular` 只保留位置项，可核对线性实现是否复现表格法。
+
+启用 k 组特征时，Q 值等于 k 个激活权重之和除以 √k。每次更新只给当前动作的这 k 个权重各加 αδ/√k，其中 δ 是与表格法相同的时序差分误差。于是当前状态动作的 Q 值改变 αδ，另一个状态若与它共享 m 组特征，同一动作的 Q 值改变 mαδ/k。
+
+```python
+from gridworld import ApproximateAgent, GridWorld, train_approximate
+
+env = GridWorld(20, "switchback")
+result = train_approximate(env, seed=11, variant="spatial")
+print(result.final)
+agent = ApproximateAgent(env, "spatial")
+agent.load_weights(result.weights)
+print(agent.action_values(env.grid.start))
+```
+
+从空的输出目录开始，可依次执行以下三条命令。已有相同配置的价值迭代和表格法结果时，只需执行最后一条。
+
+```bash
+python -m gridworld.run_vi
+python -m gridworld.run_tabular --extended
+python -m gridworld.run_approximate --extended --workers 6
+```
+
+`--workers` 指定独立训练任务的并行进程数，默认为 1。省略 `--extended` 只训练至 30 万步。可用 `--train-only` 跳过绘图和表格法对照，仍需 VI 参考策略。用 `python -m gridworld.run_approximate --plot-only` 从已有记录重建对照表和图。可用 `--root` 指定包含 `vi/`、`tabular/`、`approximate/` 的根目录，默认是 `outputs/`。
+
+| `outputs/approximate/` 下的文件 | 用途 |
+|---|---|
+| `history.csv`、`final.csv`、`summary.csv` | 与表格法采用相同统计口径，额外用 variant 区分特征组合。参数对照只跑完整近似法 |
+| `weights.npz` | 用 final.csv 中的 weight_key 取出权重矩阵。每行是一个已使用的特征，每列是一个动作。恢复时使用相同地图、特征组合和配置 |
+| `comparison.csv` | 合并表格法与三种近似法的默认参数结果，按地图和各方法共同完成的预算分组 |
+| `learning.png`、`ablation.png` | 四组学习曲线、统一预算的成功率和各尺寸最长共同预算内的达标统计 |
+| `routes.png`、`sensitivity.png` | 最大回折图同一回合的四条路径，以及完整近似法的探索率和学习率对照 |
 
 ## 实验设计
 
